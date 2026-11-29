@@ -29,6 +29,11 @@ public enum ConnectionState: Equatable, Sendable {
     case httpError(Int)
     case unreachable(String)
     case notConfigured(String)
+    /// The endpoint is fine but the Keychain would not hand over the token, so no
+    /// request could carry credentials. Kept apart from `httpError(401)`: one is a
+    /// local storage fault, the other is the server rejecting a credential that
+    /// did arrive, and they are fixed by different actions.
+    case credentialUnavailable(String)
 
     public var label: String {
         switch self {
@@ -37,6 +42,7 @@ public enum ConnectionState: Equatable, Sendable {
         case .httpError(let code): return "HTTP \(code)"
         case .unreachable(let message): return "unreachable: \(message)"
         case .notConfigured(let reason): return "not configured: \(reason)"
+        case .credentialUnavailable(let reason): return "token unavailable: \(reason)"
         }
     }
 
@@ -78,6 +84,10 @@ extension BackgroundDeliveryState {
 public struct RuntimeState: Equatable {
     public var permission: PermissionState
     public var backgroundDelivery: BackgroundDeliveryState
+    /// Per-type answer behind `backgroundDelivery`. Optional because the core type
+    /// stays useful without it (tests, and any caller that only has the verdict);
+    /// when present it is the one that can say *which* type was refused.
+    public var backgroundDeliveryReport: BackgroundDeliveryReport?
     public var collection: CollectionState
     public var connection: ConnectionState
     public var automationEnabled: Bool
@@ -90,6 +100,7 @@ public struct RuntimeState: Equatable {
     public init(
         permission: PermissionState = .unknown,
         backgroundDelivery: BackgroundDeliveryState = .unknown,
+        backgroundDeliveryReport: BackgroundDeliveryReport? = nil,
         collection: CollectionState = .idle,
         connection: ConnectionState = .notChecked,
         automationEnabled: Bool = true,
@@ -101,6 +112,7 @@ public struct RuntimeState: Equatable {
     ) {
         self.permission = permission
         self.backgroundDelivery = backgroundDelivery
+        self.backgroundDeliveryReport = backgroundDeliveryReport
         self.collection = collection
         self.connection = connection
         self.automationEnabled = automationEnabled
@@ -129,7 +141,12 @@ public struct RuntimeState: Equatable {
     }
 
     public var permissionLabel: String { permission.label }
-    public var backgroundLabel: String { backgroundDelivery.label }
+    /// The per-type sentence when we have it (it names the refused types), the
+    /// bare state when we do not.
+    public var backgroundLabel: String { backgroundDeliveryReport?.label ?? backgroundDelivery.label }
+    /// Types HealthKit refused background delivery for. Empty also means "not
+    /// asked yet", which is why the label — not this list — is what the screen says.
+    public var backgroundRefusedTypes: [String] { backgroundDeliveryReport?.refusedTypes ?? [] }
     public var connectionLabel: String { connection.label }
     public var triggerLabel: String { trigger?.label ?? "-" }
 }

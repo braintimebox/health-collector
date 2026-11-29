@@ -208,6 +208,11 @@ public struct SyncEngine {
         // Confirmed rows are history, not queue: keep a recent tail for the
         // diagnostics panel and drop the rest.
         try store.pruneAcked(keeping: 200)
+        // G-09: dead rows are evidence for a while, not forever. Bounded cleanup
+        // (age, then count) so a server that keeps refusing a payload cannot grow
+        // the queue file without limit. Pending rows — including the ones a partial
+        // ack left unconfirmed — are never touched by it.
+        try store.pruneDead(now: now)
         return SyncReport(
             claimed: claimed.count,
             accepted: acceptedCount,
@@ -244,6 +249,9 @@ public struct SyncEngine {
         }
 
         try store.settle(decisions, now: now)
+        // A failed batch can dead-letter every row in it (a permanent 4xx), so the
+        // same bounded cleanup runs on this path too.
+        try store.pruneDead(now: now)
 
         switch classification {
         case .unconfirmed:

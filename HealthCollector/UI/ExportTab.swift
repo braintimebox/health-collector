@@ -226,7 +226,7 @@ struct ServerView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                SecureField(AppSettings.hasToken ? "Token (saved in Keychain)" : "Token", text: $token)
+                SecureField(tokenFieldPlaceholder, text: $token)
                 Button("Save") { save() }
                 if let saveMessage {
                     StatusRow(title: "Saved", value: saveMessage, tone: saveTone)
@@ -260,6 +260,16 @@ struct ServerView: View {
         }
         .navigationTitle("Server")
         .onAppear { refreshTokenState() }
+    }
+
+    /// "stored" and "unreadable" must not look the same in the prompt: the second
+    /// is a fault the user has to fix, and the old boolean made them identical.
+    private var tokenFieldPlaceholder: String {
+        switch AppSettings.tokenState {
+        case .present: return "Token (saved in Keychain)"
+        case .absent: return "Token"
+        case .unavailable: return "Token (Keychain unreadable — enter it again)"
+        }
     }
 
     /// Saves through the same parser the runtime uses, so the screen cannot accept

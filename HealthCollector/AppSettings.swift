@@ -7,7 +7,12 @@ import Security
 struct AppSettings {
     private static let urlKey = "hc.serverURL"
     private static let enabledKey = "hc.automationEnabled"
-    private static let typesKey = "hc.enabledTypes"
+    // G-05: there used to be an `hc.enabledTypes` key here. Nothing ever wrote it
+    // and nothing read it, so it promised a per-type selection the app does not
+    // have: no screen sets it, and a reader that trusted a stale value would stop
+    // collecting a type silently — with no control on the phone to turn it back on.
+    // Per-type selection belongs to a feature with its own UI and tests; the core
+    // seam for it already exists (`Collector(types:)`).
 
     static var serverURL: String {
         // No default address: an app that ships with one sends measurements to
@@ -20,11 +25,6 @@ struct AppSettings {
     static var automationEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
         set { UserDefaults.standard.setValue(newValue, forKey: enabledKey) }
-    }
-
-    static var enabledTypes: [String] {
-        get { UserDefaults.standard.stringArray(forKey: typesKey) ?? [] }
-        set { UserDefaults.standard.setValue(newValue, forKey: typesKey) }
     }
 
     // MARK: Token (Keychain)
@@ -49,25 +49,42 @@ struct AppSettings {
         }
     }
 
-    /// Best-effort read for call sites that only need a value. `readToken()` is the
-    /// honest one; this keeps "nothing stored" and "the store refused to answer"
-    /// apart only where the screen shows it.
-    static var token: String {
-        get {
-            switch readKeychain() {
-            case .success(let value): return value ?? ""
-            case .failure: return ""
+    /// The three states a Keychain read can end in. They used to be one: a getter
+    /// returned `""` both for "nothing saved" and for "the store refused to
+    /// answer", and every screen judged storage by `!token.isEmpty` — so a broken
+    /// Keychain was indistinguishable from an unconfigured app, and a token that
+    /// failed to save looked exactly like one that was never entered.
+    enum TokenState: Equatable {
+        /// No item in the Keychain. A user decision, not a fault.
+        case absent
+        /// An item is stored and readable.
+        case present
+        /// The store answered with an error; nothing can be said about the token.
+        case unavailable(KeychainError)
+
+        var label: String {
+            switch self {
+            case .absent: return "not set"
+            case .present: return "stored in Keychain"
+            case .unavailable(let error): return "unreadable — \(error)"
             }
         }
-        set { _ = writeKeychain(newValue) }
     }
 
+    /// The one way the app asks "is there a token?". No boolean shortcut: `false`
+    /// means either "absent" or "unreadable", and those need different sentences.
+    static var tokenState: TokenState {
+        switch readKeychain() {
+        case .success(let value): return value == nil ? .absent : .present
+        case .failure(let error): return .unavailable(error)
+        }
+    }
+
+    /// The value, with the distinction kept: `.success(nil)` is "nothing saved".
     static func readToken() -> Result<String?, KeychainError> { readKeychain() }
 
     /// The write path the UI uses: an error here is shown, not dropped.
     static func setToken(_ value: String) -> Result<Void, KeychainError> { writeKeychain(value) }
-
-    static var hasToken: Bool { !token.isEmpty }
 
     private static func readKeychain() -> Result<String?, KeychainError> {
         let query: [String: Any] = [
