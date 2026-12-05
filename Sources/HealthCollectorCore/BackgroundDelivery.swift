@@ -73,14 +73,14 @@ public struct BackgroundDeliveryReport: Equatable {
         case .unknown:
             return BackgroundDeliveryState.unknown.label
         case .enabled:
-            return "enabled (\\(asked) of \\(asked) types)"
+            return "enabled (\(asked) of \(asked) types)"
         case .disabled:
             let refused = refusedTypes
             let names = refused.joined(separator: ", ")
             let firstReason = refused.compactMap { reason(for: $0) }.first
-            let base = "refused for \\(refused.count) of \\(asked) types: \\(names)"
+            let base = "refused for \(refused.count) of \(asked) types: \(names)"
             guard let firstReason else { return base }
-            return "\\(base) — HealthKit: \\(firstReason)"
+            return "\(base) — HealthKit: \(firstReason)"
         case .unavailable:
             return BackgroundDeliveryState.unavailable.label
         }
