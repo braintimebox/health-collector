@@ -52,6 +52,35 @@ public enum ConnectionState: Equatable, Sendable {
     }
 }
 
+/// Единственное место, где значение состояния соединения и его текст
+/// рождаются вместе. Приложение передаёт сырые факты (ошибку Keychain,
+/// HTTP-ответ), а не имена case'ов — так бейдж и алерт не могут
+/// показывать разные формулировки для одной неисправности, а значение
+/// и текст не могут расходиться после правки одной строки.
+public extension ConnectionState {
+    /// Keychain не отдал токен — локальная неисправность, а не ответ сервера.
+    /// Состояние и сообщение производятся из одного источника:
+    /// `fault.state.label == fault.message` для одной и той же ошибки.
+    static func credentialFault(_ error: Error) -> (state: ConnectionState, message: String) {
+        let state = ConnectionState.credentialUnavailable("\(error)")
+        return (state, state.label)
+    }
+
+    /// Результат пробы сервера. Статус без кода недостоверен, поэтому
+    /// успешный автоматический проход (вернул `accepted`, не HTTP-код) не
+    /// fabricates `.ok` — эта фабрика вызывается только из `testServer`.
+    static func from(statusCode: Int) -> ConnectionState {
+        (200...299).contains(statusCode)
+            ? .ok(statusCode)
+            : .httpError(statusCode)
+    }
+
+    /// Сетевая недоступность — текст тоже из Core, а не литерала в приложении.
+    static func unreachable(_ error: Error) -> ConnectionState {
+        .unreachable(error.localizedDescription)
+    }
+}
+
 extension PermissionState {
     public var label: String {
         switch self {
@@ -90,6 +119,10 @@ public struct RuntimeState: Equatable {
     public var backgroundDeliveryReport: BackgroundDeliveryReport?
     public var collection: CollectionState
     public var connection: ConnectionState
+    /// Когда состояние соединения последнее раз обновлялось. Без метки времени
+    /// `ok (200)` — это вчерашняя проверка, а не текущая; экран не должен
+    /// показывать зелёный бейдж без признака давности.
+    public var connectionCheckedAt: Date?
     public var automationEnabled: Bool
     public var trigger: CollectionTrigger?
     public var lastRunAt: Date?
@@ -103,6 +136,7 @@ public struct RuntimeState: Equatable {
         backgroundDeliveryReport: BackgroundDeliveryReport? = nil,
         collection: CollectionState = .idle,
         connection: ConnectionState = .notChecked,
+        connectionCheckedAt: Date? = nil,
         automationEnabled: Bool = true,
         trigger: CollectionTrigger? = nil,
         lastRunAt: Date? = nil,
@@ -115,6 +149,7 @@ public struct RuntimeState: Equatable {
         self.backgroundDeliveryReport = backgroundDeliveryReport
         self.collection = collection
         self.connection = connection
+        self.connectionCheckedAt = connectionCheckedAt
         self.automationEnabled = automationEnabled
         self.trigger = trigger
         self.lastRunAt = lastRunAt

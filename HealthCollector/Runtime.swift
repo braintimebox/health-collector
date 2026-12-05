@@ -148,6 +148,7 @@ final class CollectorRuntime: ObservableObject {
         guard case .success(let server) = endpoint else {
             let reason = notConfigured ?? "no endpoint"
             state.connection = .notConfigured(reason)
+            state.connectionCheckedAt = Date()
             completion("not configured: \(reason)")
             return
         }
@@ -157,8 +158,10 @@ final class CollectorRuntime: ObservableObject {
         case .failure(let error):
             // No request is built: probing without credentials would answer 401 and
             // read as "the server rejects us" while the fault is local.
-            state.connection = .credentialUnavailable("\(error)")
-            completion(ConnectionState.credentialUnavailable("\(error)").label)
+            let fault = ConnectionState.credentialFault(error)
+            state.connection = fault.state
+            state.connectionCheckedAt = Date()
+            completion(fault.message)
             return
         case .success(let stored):
             // No stored token is not an error for a probe: the endpoint may not
@@ -170,16 +173,17 @@ final class CollectorRuntime: ObservableObject {
         URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
             let connection: ConnectionState
             if let error {
-                connection = .unreachable(error.localizedDescription)
+                connection = ConnectionState.unreachable(error)
             } else if let http = response as? HTTPURLResponse {
-                connection = (200...299).contains(http.statusCode)
-                    ? .ok(http.statusCode)
-                    : .httpError(http.statusCode)
+                connection = ConnectionState.from(statusCode: http.statusCode)
             } else {
-                connection = .unreachable("no response")
+                connection = ConnectionState.unreachable(NSError(domain: "HealthCollector",
+                                                               code: 0,
+                                                               userInfo: [NSLocalizedDescriptionKey: "no response"]))
             }
             Task { @MainActor in
                 self?.state.connection = connection
+                self?.state.connectionCheckedAt = Date()
                 completion(connection.label)
             }
         }.resume()
@@ -212,6 +216,7 @@ final class CollectorRuntime: ObservableObject {
         guard case .success(let server) = endpoint else {
             let message = notConfigured ?? "no endpoint configured"
             state.connection = .notConfigured(message)
+            state.connectionCheckedAt = Date()
             completion?(message)
             return
         }
@@ -224,10 +229,11 @@ final class CollectorRuntime: ObservableObject {
         case .success(let stored):
             tokenValue = stored ?? ""
         case .failure(let error):
-            let message = "token unavailable: \(error)"
-            state.connection = .credentialUnavailable("\(error)")
-            state.collection = .failed(message)
-            completion?(message)
+            let fault = ConnectionState.credentialFault(error)
+            state.connection = fault.state
+            state.connectionCheckedAt = Date()
+            state.collection = .failed(fault.message)
+            completion?(fault.message)
             return
         }
         let window = CollectionWindow.make(period: period, now: Date())
@@ -301,9 +307,16 @@ final class CollectorRuntime: ObservableObject {
         let tokenRead = token
         // An unreadable Keychain is a local fault, and it must not reach the network
         // as "no credential": the server would answer 401 and the panel would blame
-        // a credential that was never sent.
+        // a credential that was never sent. The fault also overwrites the connection
+        // badge: a stored "ok (200)" from an earlier probe must not sit next to a
+        // credential failure in the same support report.
         let credentialFault: String? = {
-            if case .failure(let error) = tokenRead { return "token unavailable: \(error)" }
+            if case .failure(let error) = tokenRead {
+                let fault = ConnectionState.credentialFault(error)
+                state.connection = fault.state
+                state.connectionCheckedAt = Date()
+                return fault.message
+            }
             return nil
         }()
         let transport: OutboxTransport? = {

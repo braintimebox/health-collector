@@ -200,6 +200,22 @@ final class Phase2FixesTests: XCTestCase {
                           "a local Keychain fault and a rejected credential are fixed by different actions")
     }
 
+    func test_G04_credentialFaultProducesOneStateAndOneText() {
+        let error = NSError(domain: "Keychain", code: -25308,
+                            userInfo: [NSLocalizedDescriptionKey: "interaction not allowed"])
+        let fault = ConnectionState.credentialFault(error)
+        XCTAssertEqual(fault.state, ConnectionState.credentialUnavailable("\(error)"))
+        XCTAssertEqual(fault.message, fault.state.label,
+                       "state and its text come from one source; touching one line cannot split them")
+        XCTAssertFalse(fault.state.isSuccess)
+    }
+
+    func test_G04_connectionStateFromHttpResponse() {
+        XCTAssertEqual(ConnectionState.from(statusCode: 200), .ok(200))
+        XCTAssertEqual(ConnectionState.from(statusCode: 401), .httpError(401))
+        XCTAssertEqual(ConnectionState.from(statusCode: 200).label, "ok (200)")
+    }
+
     // MARK: - G-11: diagnostics export to a file, without secrets
 
     func test_G11_fileNameCarriesAUtcTimestamp() {
