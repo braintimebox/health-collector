@@ -17,6 +17,7 @@
 		C0DEC0DE00000000000000B7 /* BrowseTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE00000000000000B6 /* BrowseTab.swift */; };
 		C0DEC0DE00000000000000B9 /* SettingsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE00000000000000B8 /* SettingsTab.swift */; };
 		C0DEC0DE00000000000000C1 /* BrowseExtra.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE00000000000000C0 /* BrowseExtra.swift */; };
+		C0DEC0DE00000000000000D2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0DEC0DE00000000000000D1 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,6 +33,7 @@
 		C0DEC0DE0000000000000013 /* HealthCollector.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HealthCollector.entitlements; sourceTree = "<group>"; };
 		C0DEC0DE0000000000000014 /* HealthCollector.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HealthCollector.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0DEC0DE00000000000000C0 /* BrowseExtra.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UI/BrowseExtra.swift; sourceTree = "<group>"; };
+		C0DEC0DE00000000000000D1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +68,7 @@
 				C0DEC0DE00000000000000B6 /* BrowseTab.swift */,
 				C0DEC0DE00000000000000B8 /* SettingsTab.swift */,
 				C0DEC0DE00000000000000C0 /* BrowseExtra.swift */,
+				C0DEC0DE00000000000000D1 /* Assets.xcassets */,
 				C0DEC0DE0000000000000012 /* Info.plist */,
 				C0DEC0DE0000000000000013 /* HealthCollector.entitlements */,
 			);
@@ -144,6 +147,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0DEC0DE00000000000000D2 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -172,6 +176,7 @@
 		C0DEC0DE0000000000000061 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = HealthCollector/HealthCollector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
@@ -195,6 +200,7 @@
 		C0DEC0DE0000000000000062 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = HealthCollector/HealthCollector.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 2;
