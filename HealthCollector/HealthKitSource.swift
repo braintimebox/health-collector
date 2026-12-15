@@ -80,26 +80,27 @@ final class HealthKitSource: HealthSource {
     /// What HealthKit answered for background delivery, per type.
     ///
     /// A `false` here cannot distinguish a missing entitlement from a user denial,
-    /// so the derived state says "disabled" and never pretends to name the cause —
-    /// but leaving the answer unread was worse: the diagnostics line claimed
-    /// "unknown (not observable)" forever, which is a statement about our code, not
-    /// about HealthKit.
-    private var deliveryOutcomes: [String: Bool] = [:]
+    /// so the derived state says "refused" and never pretends to name the cause —
+    /// but the answer is kept **per type** (G-10). A single boolean for all eight
+    /// requests said "disabled" and left the user with no next step: one category
+    /// type that silently refuses (sleep, or a type switched off in Health) made
+    /// the whole panel read "disabled" while seven types were delivering fine.
+    private var deliveryOutcomes: [String: BackgroundDeliveryReport.Outcome] = [:]
 
-    /// Rounded-up answer across every type: all enabled, some refused, or nothing
-    /// asked yet. Called from the main actor; the dictionary is written from the
-    /// HealthKit completion queue, so it is only ever touched under `lock`.
-    func backgroundDeliverySnapshot() -> BackgroundDeliveryState {
+    /// Per-type answer, plus the rounded-up state derived from it: all enabled,
+    /// some refused, or nothing asked yet. Called from the main actor; the
+    /// dictionary is written from the HealthKit completion queue, so it is only
+    /// ever touched under `lock`.
+    func backgroundDeliverySnapshot() -> BackgroundDeliveryReport {
         lock.lock()
         let outcomes = deliveryOutcomes
         lock.unlock()
-        guard !outcomes.isEmpty else { return .unknown }
-        return outcomes.values.allSatisfy { $0 } ? .enabled : .disabled
+        return BackgroundDeliveryReport(outcomes: outcomes)
     }
 
-    private func record(deliveryEnabled: Bool, for type: String) {
+    private func record(deliveryEnabled: Bool, for type: String, error: String?) {
         lock.lock()
-        deliveryOutcomes[type] = deliveryEnabled
+        deliveryOutcomes[type] = BackgroundDeliveryReport.Outcome(enabled: deliveryEnabled, error: error)
         lock.unlock()
     }
 
@@ -139,10 +140,15 @@ final class HealthKitSource: HealthSource {
             store.execute(query)
             let wireType = mapping.wireType
             store.enableBackgroundDelivery(for: mapping.sampleType, frequency: mapping.frequency) { [weak self] enabled, error in
-                // Recorded, not judged: `false` cannot distinguish a missing
-                // entitlement from a user denial, so the panel will say "disabled"
-                // and never invent the cause.
-                self?.record(deliveryEnabled: error == nil && enabled, for: wireType)
+                // Recorded per type, not judged: `false` cannot distinguish a
+                // missing entitlement from a user denial, so the panel names the
+                // type and repeats HealthKit's own error text when there is one —
+                // and invents nothing when there is not.
+                self?.record(
+                    deliveryEnabled: error == nil && enabled,
+                    for: wireType,
+                    error: error?.localizedDescription
+                )
             }
         }
     }

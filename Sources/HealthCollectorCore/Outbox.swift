@@ -276,4 +276,50 @@ public final class OutboxStore {
         entries = kept
         try persist()
     }
+
+    // MARK: Dead letters (G-09)
+
+    /// How long a dead row is kept. A dead row is evidence — the server refused the
+    /// payload and said why — so it must outlive the moment someone notices
+    /// delivery stopped, but it must not live in the file for years either: the
+    /// queue holds unsent rows, not an archive.
+    public static let deadRetention: TimeInterval = 30 * 24 * 3600
+
+    /// Hard ceiling on dead rows, independent of age. Age alone is not a bound:
+    /// a server that rejects a thousand rows in one hour produces a thousand
+    /// fresh dead rows, all inside the retention window, and the queue file grows
+    /// without limit while the retention clock has not even started ticking.
+    public static let deadKeepMaximum = 200
+
+    /// Drops dead rows by age and then by count. Returns how many went.
+    ///
+    /// Only `.dead` rows are ever touched. Pending, inflight and acked rows are
+    /// left exactly as they were, so a partial ACK — which leaves the unnamed rows
+    /// pending and due for a resend — is unaffected by this cleanup. A dead row is
+    /// terminal: nothing claims it, nothing settles it again, and removing it
+    /// cannot resurrect a delete or drop an unconfirmed insert.
+    @discardableResult
+    public func pruneDead(
+        now: Date,
+        retention: TimeInterval = OutboxStore.deadRetention,
+        keeping maximum: Int = OutboxStore.deadKeepMaximum
+    ) throws -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let dead = entries.filter { $0.state == .dead }
+        guard !dead.isEmpty else { return 0 }
+
+        // Newest first within the survivors, so the cap keeps the most recent
+        // refusals — the ones a user is most likely asking about.
+        let withinRetention = dead
+            .filter { now.timeIntervalSince($0.createdAt) < retention }
+            .sorted { $0.createdAt > $1.createdAt }
+        let kept = Set(withinRetention.prefix(max(0, maximum)).map { $0.key })
+        let survivors = entries.filter { $0.state != .dead || kept.contains($0.key) }
+        let removed = entries.count - survivors.count
+        guard removed > 0 else { return 0 }
+        entries = survivors
+        try persist()
+        return removed
+    }
 }

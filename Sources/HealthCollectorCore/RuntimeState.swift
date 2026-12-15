@@ -29,6 +29,11 @@ public enum ConnectionState: Equatable, Sendable {
     case httpError(Int)
     case unreachable(String)
     case notConfigured(String)
+    /// The endpoint is fine but the Keychain would not hand over the token, so no
+    /// request could carry credentials. Kept apart from `httpError(401)`: one is a
+    /// local storage fault, the other is the server rejecting a credential that
+    /// did arrive, and they are fixed by different actions.
+    case credentialUnavailable(String)
 
     public var label: String {
         switch self {
@@ -37,12 +42,42 @@ public enum ConnectionState: Equatable, Sendable {
         case .httpError(let code): return "HTTP \(code)"
         case .unreachable(let message): return "unreachable: \(message)"
         case .notConfigured(let reason): return "not configured: \(reason)"
+        case .credentialUnavailable(let reason): return "token unavailable: \(reason)"
         }
     }
 
     public var isSuccess: Bool {
         if case .ok = self { return true }
         return false
+    }
+}
+
+/// Единственное место, где значение состояния соединения и его текст
+/// рождаются вместе. Приложение передаёт сырые факты (ошибку Keychain,
+/// HTTP-ответ), а не имена case'ов — так бейдж и алерт не могут
+/// показывать разные формулировки для одной неисправности, а значение
+/// и текст не могут расходиться после правки одной строки.
+public extension ConnectionState {
+    /// Keychain не отдал токен — локальная неисправность, а не ответ сервера.
+    /// Состояние и сообщение производятся из одного источника:
+    /// `fault.state.label == fault.message` для одной и той же ошибки.
+    static func credentialFault(_ error: Error) -> (state: ConnectionState, message: String) {
+        let state = ConnectionState.credentialUnavailable("\(error)")
+        return (state, state.label)
+    }
+
+    /// Результат пробы сервера. Статус без кода недостоверен, поэтому
+    /// успешный автоматический проход (вернул `accepted`, не HTTP-код) не
+    /// fabricates `.ok` — эта фабрика вызывается только из `testServer`.
+    static func from(statusCode: Int) -> ConnectionState {
+        (200...299).contains(statusCode)
+            ? .ok(statusCode)
+            : .httpError(statusCode)
+    }
+
+    /// Сетевая недоступность — текст тоже из Core, а не литерала в приложении.
+    static func unreachable(_ error: Error) -> ConnectionState {
+        .unreachable(error.localizedDescription)
     }
 }
 
@@ -78,8 +113,16 @@ extension BackgroundDeliveryState {
 public struct RuntimeState: Equatable {
     public var permission: PermissionState
     public var backgroundDelivery: BackgroundDeliveryState
+    /// Per-type answer behind `backgroundDelivery`. Optional because the core type
+    /// stays useful without it (tests, and any caller that only has the verdict);
+    /// when present it is the one that can say *which* type was refused.
+    public var backgroundDeliveryReport: BackgroundDeliveryReport?
     public var collection: CollectionState
     public var connection: ConnectionState
+    /// Когда состояние соединения последнее раз обновлялось. Без метки времени
+    /// `ok (200)` — это вчерашняя проверка, а не текущая; экран не должен
+    /// показывать зелёный бейдж без признака давности.
+    public var connectionCheckedAt: Date?
     public var automationEnabled: Bool
     public var trigger: CollectionTrigger?
     public var lastRunAt: Date?
@@ -90,8 +133,10 @@ public struct RuntimeState: Equatable {
     public init(
         permission: PermissionState = .unknown,
         backgroundDelivery: BackgroundDeliveryState = .unknown,
+        backgroundDeliveryReport: BackgroundDeliveryReport? = nil,
         collection: CollectionState = .idle,
         connection: ConnectionState = .notChecked,
+        connectionCheckedAt: Date? = nil,
         automationEnabled: Bool = true,
         trigger: CollectionTrigger? = nil,
         lastRunAt: Date? = nil,
@@ -101,8 +146,10 @@ public struct RuntimeState: Equatable {
     ) {
         self.permission = permission
         self.backgroundDelivery = backgroundDelivery
+        self.backgroundDeliveryReport = backgroundDeliveryReport
         self.collection = collection
         self.connection = connection
+        self.connectionCheckedAt = connectionCheckedAt
         self.automationEnabled = automationEnabled
         self.trigger = trigger
         self.lastRunAt = lastRunAt
@@ -129,7 +176,12 @@ public struct RuntimeState: Equatable {
     }
 
     public var permissionLabel: String { permission.label }
-    public var backgroundLabel: String { backgroundDelivery.label }
+    /// The per-type sentence when we have it (it names the refused types), the
+    /// bare state when we do not.
+    public var backgroundLabel: String { backgroundDeliveryReport?.label ?? backgroundDelivery.label }
+    /// Types HealthKit refused background delivery for. Empty also means "not
+    /// asked yet", which is why the label — not this list — is what the screen says.
+    public var backgroundRefusedTypes: [String] { backgroundDeliveryReport?.refusedTypes ?? [] }
     public var connectionLabel: String { connection.label }
     public var triggerLabel: String { trigger?.label ?? "-" }
 }

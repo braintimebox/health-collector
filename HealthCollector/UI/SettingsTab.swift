@@ -99,16 +99,27 @@ struct ExportSettingsView: View {
                     }
                 }
                 Text("Only https is accepted (plain http for loopback). An empty or invalid address means “not configured” — the collector keeps readings in the queue and sends nothing.").font(.caption).foregroundStyle(.secondary)
-                StatusRow(title: "Token", value: AppSettings.hasToken ? "stored in Keychain" : "not set",
-                          tone: AppSettings.hasToken ? .good : .warn)
+                // The Keychain's own answer, not "is a string non-empty": absent,
+                // present and unreadable are three states and two tones.
+                StatusRow(title: "Token", value: AppSettings.tokenState.label, tone: tokenTone)
             }
             Section("Collected types") {
                 ForEach(HealthKitSource.supportedTypes, id: \.self) { type in
                     Text(type).font(.callout.monospaced())
                 }
+                Text("Every supported type is collected. There is no per-type switch: the app has no screen that sets one, and a stored selection nothing can change would look like a setting and behave like data loss.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Export Settings")
+    }
+
+    private var tokenTone: StatusRow.Tone {
+        switch AppSettings.tokenState {
+        case .present: return .good
+        case .absent: return .warn
+        case .unavailable: return .bad
+        }
     }
 }
 
@@ -140,6 +151,11 @@ struct UnitPreferencesView: View {
 struct AdvancedView: View {
     @ObservedObject var runtime: CollectorRuntime
     @State private var copied = false
+    /// The file written by "Export diagnostics", and the failure if it could not
+    /// be written. Kept in view state so the share sheet only appears for a file
+    /// that exists.
+    @State private var exported: URL?
+    @State private var exportError: String?
 
     var body: some View {
         List {
@@ -160,21 +176,62 @@ struct AdvancedView: View {
             }
             Section("HealthKit") {
                 StatusRow(title: "Authorization", value: runtime.state.permissionLabel)
-                StatusRow(title: "Background delivery", value: runtime.state.backgroundLabel)
+                // Per type: "disabled" alone never said which type refused, and the
+                // one type that refuses silently is the one whose absence looks
+                // like a quiet day later.
+                StatusRow(title: "Background delivery", value: runtime.state.backgroundLabel,
+                          tone: backgroundTone)
+                if !runtime.state.backgroundRefusedTypes.isEmpty {
+                    Text("Refused: " + runtime.state.backgroundRefusedTypes.joined(separator: ", "))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.orange)
+                }
+                Text("iOS does not say whether a refusal is a missing entitlement or a denied access; this line reports what HealthKit answered, per type.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Server") {
                 StatusRow(title: "Endpoint", value: AppSettings.serverURL)
                 StatusRow(title: "Connectivity", value: runtime.state.connectionLabel)
             }
-            Section {
+            Section("Diagnostics") {
                 Button(copied ? "Copied" : "Copy diagnostics") {
                     UIPasteboard.general.string = runtime.diagnosticsText()
                     copied = true
                 }
-                Text("The export contains counts, timestamps and the endpoint host. It never contains the token or any measurement values.").font(.caption).foregroundStyle(.secondary)
+                Button("Export diagnostics file") { exportDiagnostics() }
+                if let exported {
+                    ShareLink(item: exported) {
+                        Label("Share \(exported.lastPathComponent)", systemImage: "square.and.arrow.up")
+                    }
+                }
+                if let exportError {
+                    Text(exportError).font(.caption).foregroundStyle(.red)
+                }
+                Text("The report contains counts, timestamps, app and API versions and the endpoint host. It never contains the token or any measurement values; the credential line says only whether the Keychain answered present, absent or unavailable.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Advanced")
+    }
+
+    private var backgroundTone: StatusRow.Tone {
+        switch runtime.state.backgroundDelivery {
+        case .enabled: return .good
+        case .disabled: return .bad
+        case .unavailable, .unknown: return .warn
+        }
+    }
+
+    /// Writes the file through the runtime, which delegates the header and the
+    /// redaction to the tested core. A failure is shown rather than swallowed: a
+    /// share sheet that never appears looks like a dead button.
+    private func exportDiagnostics() {
+        do {
+            exported = try runtime.diagnosticsFile()
+            exportError = nil
+        } catch {
+            exported = nil
+            exportError = "could not write the report: \(error.localizedDescription)"
+        }
     }
 }
 
